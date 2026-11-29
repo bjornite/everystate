@@ -166,6 +166,33 @@ fn setup(root: &str, cfg_text: &str) -> R<crate::model::Model> {
     crate::model::build_model(root, resolve, &cfg, Rc::new(WasmHost))
 }
 
+/// Quality-attenuation analysis of `root`. `traces`: Monte Carlo behaviours (0: analytic result only).
+/// `seed`: integer seed of that sample (NaN: 1). Returns JSON; the length is `es_result_len()`.
+#[no_mangle]
+pub unsafe extern "C" fn es_deltaq(root: *mut u8, root_len: usize, cfg: *mut u8, cfg_len: usize, traces: f64, seed: f64) -> *const u8 {
+    let (root, cfg_text) = (take_str(root, root_len), take_str(cfg, cfg_len));
+    crate::eval::set_stack_limit(56 << 20);
+    let traces = if traces.is_finite() && traces > 0.0 { (traces as u64).min(5_000_000) } else { 0 };
+    let seed = if seed.is_nan() { 1u64 } else { seed as i64 as u64 };
+    let json = match setup(&root, &cfg_text) {
+        Ok(model) => match crate::deltaq::check::analyze(&model, traces, seed) {
+            Ok(report) => report.json(),
+            Err(e) => format!("{{\"status\":\"error\",\"code\":{},\"message\":{}}}", e.code, json_string_value(&e.message)),
+        },
+        Err(e) => setup_error_json(&e).0,
+    };
+    RESULT.with(|r| {
+        *r.borrow_mut() = json.into_bytes();
+        r.borrow().as_ptr()
+    })
+}
+
+fn json_string_value(s: &str) -> String {
+    let mut o = String::new();
+    json_string(s, &mut o);
+    o
+}
+
 fn run(root: &str, cfg_text: &str, deadlock: bool, sim: Option<crate::simulate::SimOptions>) -> String {
     let model = match setup(root, cfg_text) {
         Ok(m) => m,

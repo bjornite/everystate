@@ -107,6 +107,27 @@ export function check(input) {
   return { result, model: { vars: vars.map(name => ({ name })) } };
 }
 
+/**
+ * The distribution of the time to reach a DELTAQ_TARGET state. Annotations are `DELTAQ` lines in
+ * `config`; ordinary `check` ignores them. `traces` samples that many behaviours from the same
+ * discrete ΔQ and reports how far the sample sits from the analytic CDF (`simulation.maxAbsCdfError`).
+ * @param {{root: string, modules: Record<string,string>, config: string, traces?: number, seed?: number, print?: (line: string) => void}} input
+ */
+export function deltaq(input) {
+  const { ex, put, result: read } = instantiate(input);
+  const traces = typeof input.traces === 'number' && input.traces > 0 ? input.traces : 0;
+  const seed = typeof input.seed === 'number' ? input.seed : 1;
+  let json;
+  try {
+    json = read(ex.es_deltaq(...put(input.root), ...put(input.config), traces, seed));
+  } catch (e) {
+    if (isStackOverflow(e)) return { status: 'error', message: STACK_MESSAGE, code: 150 };
+    throw e;
+  }
+  if (json.status === 'setup-error') throw new TlaError(json.message, json.kind);
+  return json;
+}
+
 const PCAL_FLAGS = ['label', 'termination', 'noDoneDisjunct', 'reportLabels'];
 
 /**

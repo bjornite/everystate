@@ -5,7 +5,7 @@
 //        node wasm/cli.mjs conform [-config FILE] [-hidden N] [-stutter] [-behavior] [-limit N] [-noconstraints] -trace TRACE SPEC.tla
 import fs from 'node:fs';
 import path from 'node:path';
-import { check, conform } from './everystate.mjs';
+import { check, conform, deltaq } from './everystate.mjs';
 const argv = process.argv.slice(2);
 if (argv[0] === 'pcal') {
   console.error('everystate: the pcal command needs the native binary; from JavaScript, translatePlusCal() of this package translates the text of a module.');
@@ -13,12 +13,18 @@ if (argv[0] === 'pcal') {
 }
 const conformMode = argv[0] === 'conform' && argv.length > 1;
 if (conformMode) argv.shift();
+const deltaqMode = argv[0] === 'deltaq' && argv.length > 1;
+if (deltaqMode) argv.shift();
 const opts = {};
 let trace = null;
 let config = null, deadlock = true, spec = null;
+let traces = 0, seed = 1;
 for (let i = 0; i < argv.length; i++) {
   if (argv[i] === '-config') config = argv[++i];
   else if (argv[i] === '-deadlock') deadlock = false;
+  else if (deltaqMode && (argv[i] === '-traces' || argv[i] === '-num')) traces = Number(argv[++i]) || 0;
+  else if (deltaqMode && argv[i] === '-seed') seed = Number(argv[++i]) || 0;
+  else if (deltaqMode && argv[i] === '-json') { /* the WebAssembly command always prints JSON */ }
   else if (conformMode && argv[i] === '-trace') trace = argv[++i];
   else if (conformMode && (argv[i] === '-hidden' || argv[i] === '-limit')) opts[argv[i].slice(1)] = Number(argv[++i]);
   else if (conformMode && argv[i] === '-stutter') opts.stutter = true;
@@ -46,6 +52,16 @@ if (conformMode) {
   }
   console.log(JSON.stringify(result));
   process.exit(code);
+}
+if (deltaqMode) {
+  try {
+    const result = deltaq({ root, modules, config: cfg, traces, seed, print: l => console.log(l) });
+    console.log(JSON.stringify(result));
+    process.exit(result.code ?? (result.status === 'error' ? 151 : 0));
+  } catch (e) {
+    console.log(JSON.stringify({ status: 'setup-error', kind: e.kind, message: e.message }));
+    process.exit(e.kind === 'config' ? 151 : 150);
+  }
 }
 try {
   const { result } = check({ root, modules, config: cfg, deadlock, print: l => console.log(l) });

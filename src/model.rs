@@ -51,6 +51,8 @@ pub struct Model {
     pub alias: Option<Pred>,
     pub postconditions: Vec<PostCond>,
     pub check_deadlock: bool,
+    /// Quality-attenuation annotations from the configuration. Ignored by model checking.
+    pub deltaq: crate::deltaq::parse::DeltaqSpec,
 }
 
 fn config_err<T>(msg: String) -> R<T> {
@@ -694,7 +696,26 @@ pub fn build_model(root_name: &str, resolve: SourceResolver, cfg: &Config, host:
         alias,
         postconditions,
         check_deadlock: cfg.check_deadlock.unwrap_or(true),
+        deltaq: cfg.deltaq.clone(),
     })
+}
+
+/// A named state predicate, looked up the way an invariant is. Used by the ΔQ target.
+pub fn state_pred(model: &Model, nm: &str) -> R<Pred> {
+    let s = match model.root.syms.get(name(nm)) {
+        None => return err("config", format!("The ΔQ target {nm} specified in the configuration file\nis not defined in the specification.")),
+        Some(Sym::Decl(d)) if d.is_var => return err("config", format!("The ΔQ target {nm} specified in the configuration file\nis not a defined operator.")),
+        Some(s) => s,
+    };
+    if let Sym::Def(dd) = s {
+        if !dd.params.is_empty() {
+            return err("config", format!("The ΔQ target {nm} cannot take arguments."));
+        }
+        if def_level(dd) >= 2 {
+            return err("config", format!("The ΔQ target {nm} is not a state predicate (it has primed variables or temporal operators)."));
+        }
+    }
+    Ok(Pred { name: nm.to_string(), e: mk_app(nm, s), ctx: None })
 }
 
 /// Level of an expression in a context: like level_of, but looks through locally bound thunks.

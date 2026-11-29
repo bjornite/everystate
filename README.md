@@ -144,6 +144,81 @@ simulator also reports one when a `CONSTRAINT` excludes every successor), and a 
 given as `PROPERTY` is checked on the initial states (TLC's simulator skips it). Random choices
 differ from Java TLC's, so the same seed gives a different run there.
 
+## Quality attenuation (ΔQ)
+
+A ΔQ is an improper distribution of delay: a CDF over time whose total mass is at most 1. The
+missing mass is the probability that the outcome never completes. everystate can attach one to
+each action and answer, alongside reachability, what the distribution of time-to-completion is
+and how likely a deadline is missed. The annotations are lines in the TLC configuration. Ordinary
+model checking ignores them, and a configuration without them is unchanged.
+
+The operators are the ΔQSD ones. `seq` is convolution (a chain completes only when every step
+does, so success probabilities multiply). `first` is a race of independent alternatives,
+`1 − ∏(1 − CDF)`. `all` waits for every independent branch, `∏ CDF`. `mix` is a weighted mixture;
+the weights are normalized to sum to 1. `lose(p, q)` is the mixture that fails with probability
+`p` and otherwise is `q`. `a` is better than `b` when `a`'s CDF is at least `b`'s everywhere,
+including the completed mass. A requirement such as `0.95 BY 200, FAIL <= 0.01` is the weakest
+ΔQ that still says that, and the computed ΔQ meets it when it is better.
+
+```
+DELTAQ_OPTIONS dt = 1, horizon = 400, unroll = 16
+DELTAQ Dispatch = seq(det(1), first(lose(0.3, exp(0.04)), lose(0.4, exp(0.025))))
+DELTAQ Accept = det(2) weight 0.85
+DELTAQ Retry  = det(25) weight 0.15
+DELTAQ_TARGET Done
+DELTAQ_DEADLINE 100
+DELTAQ_REQUIRE 0.80 BY 250, FAIL <= 0.20
+```
+
+`det(d)`, `uniform(a, b)`, `exp(rate)` and `emp(t1, t2, ...)` build the common shapes. `weight`
+is not part of the delay: in a state, one enabled action is chosen with probability proportional
+to its weight (default 1), and a successor of that action is chosen uniformly. That is how
+nondeterminism is resolved. It is an assumption the specification does not state. Enabled actions
+are alternatives, not a race; a race of two servers is `first(...)` on the one action that starts
+them. Delays of different steps are independent, and a step is drawn again each time it is taken.
+
+The distribution is kept on the grid `0, dt, 2·dt, …` up to the horizon, plus two explicit atoms:
+`tail` (completed after the horizon) and `fail` (never completed). `uniform` and `exp` match the
+continuous CDF at every grid point and lie below it between points. `seq` convolves those discrete
+distributions exactly, which approximates the continuous convolution by up to one bin per
+composition. A smaller `dt` shrinks that gap. The grid stops at 8192 points. Mass past the horizon
+stays in the tail, so it still counts as success and as a miss for every deadline on the grid;
+choose a horizon that covers the deadlines. Failure mass itself does not depend on the grid.
+
+Cycles are a bounded unrolling. After `unroll` steps, probability that has not reached the target
+is failure. The part that was still in a state from which the target remains reachable is reported
+as `truncated`; raise `unroll` until it disappears if you want the limiting distribution. Targets
+are absorbing: the path stops at the first state that satisfies `DELTAQ_TARGET`. `SYMMETRY` and
+`VIEW` are refused, because the distribution is over the concrete states.
+
+`examples/Request.tla` is a request that races two servers and retries on a timeout:
+
+```sh
+everystate deltaq examples/Request.tla
+everystate deltaq -traces 20000 -seed 1 examples/Request.tla
+everystate deltaq -json examples/Request.tla
+```
+
+```text
+P(reach Done)             0.8598
+P(never)                  0.1402
+P(reach by 100)           0.8124
+P(not reached by 100)     0.1876
+P(reach by 250)           0.8587
+Requirement: 0.8000 by 250, failure at most 0.2000 — met
+```
+
+About 14% of requests are lost and never finish, and about 19% have not finished by 100. Asking for
+90% by 250 is not met. The report also gives quantiles of the improper CDF. Exit status is 0 when
+the requirement is met (or none was asked) and 12 when it is not. `-traces N` walks the same probabilistic graph, sampling each action's ΔQ, and
+prints the largest gap between the sample CDF and the analytic CDF. The same seed repeats the
+sample. The default grid is `dt = 1`, `horizon = 256`, `unroll = 32`.
+
+From JavaScript, `deltaq({ root, modules, config, traces, seed })` returns the same JSON object
+(`result.deadlines[0].timeout`, `result.pmf`, `result.requirement`). The Rust API is
+`everystate::deltaq`, including `DeltaQ::seq`, `first`, `all` and `mix` for the algebra on its own,
+and `deltaq::check::analyze` for a built model.
+
 ## PlusCal
 
 `everystate pcal` translates the PlusCal algorithm in a module with the output of the Java

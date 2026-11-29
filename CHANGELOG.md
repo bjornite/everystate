@@ -1,5 +1,11 @@
 # everystate
 
+## 0.5.0
+
+### Minor Changes
+
+- 9523d9d: Add quality-attenuation (ΔQ) analysis of the time to reach a state, with timeouts, timeliness requirements and sampling.
+
 ## 0.4.2
 
 ### Patch Changes

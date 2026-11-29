@@ -153,3 +153,90 @@ export interface PlusCalTranslation {
  * Pure: no file is read or written (so no .cfg and no .old file).
  */
 export function translatePlusCal(source: string, options?: string[] | PlusCalOptions): PlusCalTranslation;
+
+/** A time on the discrete grid and the probability of having reached the target by then. */
+export interface DeltaQDeadline {
+  t: number;
+  /** P(reach a target state by t). */
+  within: number;
+  /** P(not reached by t), including late success, failure and paths cut off by unrolling. */
+  timeout: number;
+}
+export interface DeltaQQuantile { p: number; t: number | null }
+export interface DeltaQAction {
+  name: string;
+  annotated: boolean;
+  weight: number;
+  failure: number;
+  source: string;
+}
+export interface DeltaQMilestone { p: number; by: number; actual: number; met: boolean }
+export interface DeltaQRequirement {
+  met: boolean;
+  milestones: DeltaQMilestone[];
+  /** `null` when the requirement does not bound failure. */
+  failAtMost: number | null;
+  failure: number;
+  failureMet: boolean;
+}
+export interface DeltaQSimulation {
+  traces: number;
+  seed: number;
+  success: number;
+  failure: number;
+  tail: number;
+  deadlines: DeltaQDeadline[];
+  /** Largest absolute gap between the sampled CDF and the analytic CDF, over the grid. */
+  maxAbsCdfError: number;
+}
+export interface DeltaQResult {
+  /** `ok`: every timeliness requirement is met, or none was asked. `requirement`: one is not. `error`: the query could not be run. */
+  status: 'ok' | 'requirement' | 'error' | 'setup-error';
+  met?: boolean;
+  /** 0 when met, 12 when a requirement is not. */
+  code?: number;
+  message?: string;
+  targets?: string[];
+  dt?: number;
+  /** Last time the grid represents. */
+  horizon?: number;
+  bins?: number;
+  unroll?: number;
+  states?: number;
+  initial?: number;
+  /** P(eventually reach a target), including completions past the horizon. */
+  success?: number;
+  /** P(never reach a target). Includes paths cut off by unrolling. */
+  failure?: number;
+  /** Part of `failure` that was still able to reach a target when unrolling stopped. */
+  truncated?: number;
+  /** P(reach a target after the last grid point). Counts as success, and as a miss for every deadline on the grid. */
+  tail?: number;
+  /** P(reach a target at a represented grid point). */
+  onGrid?: number;
+  deadlines?: DeltaQDeadline[];
+  quantiles?: DeltaQQuantile[];
+  /** Probability of completing at time `i * dt`. */
+  pmf?: number[];
+  actions?: DeltaQAction[];
+  requirement?: DeltaQRequirement | null;
+  simulation?: DeltaQSimulation | null;
+  warnings?: string[];
+  /** The text report. */
+  report?: string;
+}
+export interface DeltaQInput {
+  root: string;
+  modules: Record<string, string>;
+  config: string;
+  /** Monte Carlo behaviours. Omit or 0 for the analytic result only. */
+  traces?: number;
+  /** Seed of `traces` (default 1). The same seed repeats the sample. */
+  seed?: number;
+  print?: (line: string) => void;
+}
+/**
+ * The ΔQ of the time to reach a `DELTAQ_TARGET` state, from the annotations in the configuration.
+ * Throws `TlaError` if the specification or the configuration does not parse.
+ */
+export function deltaq(input: DeltaQInput): DeltaQResult;

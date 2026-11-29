@@ -26,6 +26,9 @@ pub struct Config {
     pub postconditions: Vec<String>,
     pub possible: Vec<String>,
     pub check_deadlock: Option<bool>,
+    /// Quality-attenuation annotations. Absent (`present == false`) unless the file has `DELTAQ` lines.
+    /// Ordinary model checking does not read this.
+    pub deltaq: crate::deltaq::parse::DeltaqSpec,
 }
 
 fn is_section(s: &str) -> bool {
@@ -268,7 +271,8 @@ impl P {
 }
 
 pub fn parse_config(src: &str) -> R<Config> {
-    let mut p = P { toks: tokenize(src), p: 0 };
+    let (tlc, dq_lines) = crate::deltaq::parse::split_deltaq(src)?;
+    let mut p = P { toks: tokenize(&tlc), p: 0 };
     let mut cfg = Config::default();
     while p.t().t != CT::Eof {
         let kw = p.t().v.clone();
@@ -333,5 +337,6 @@ pub fn parse_config(src: &str) -> R<Config> {
             _ => p.names(&mut vec![]),
         }
     }
+    cfg.deltaq = crate::deltaq::parse::parse_lines(&dq_lines)?;
     Ok(cfg)
 }

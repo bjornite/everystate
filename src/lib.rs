@@ -8,6 +8,7 @@ pub mod cli;
 pub mod community;
 pub mod compile;
 pub mod conform;
+pub mod deltaq;
 pub mod eval;
 pub mod host;
 pub mod intern;

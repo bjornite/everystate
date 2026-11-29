@@ -18,6 +18,7 @@ jobs:
         with:
           node-version: 22
       - run: cargo build --release
+      - run: cargo test --release --lib
       - run: sh wasm/build.sh
       - run: npm test
       - name: Example spec reports the invariant violation
